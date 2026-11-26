@@ -2,7 +2,7 @@
 
 A browser dashboard for a temperature controller running on a **Raspberry Pi
 Pico 2 W**. The Pico's own MicroPython firmware reads the sensors and drives the
-fan and heater. This website only talks to that firmware over Wi-Fi through its
+fan and heater. This website talks to that firmware over Bluetooth LE or Wi-Fi through its
 HTTP API.
 
 - **Dashboard**: live temperature, fan/heater state, connection status, last
@@ -31,7 +31,7 @@ No build step and no dependencies: plain HTML, CSS and JavaScript.
 
 ## Running it
 
-The page must be opened over **`http://`** from a computer or phone on the
+For Wi-Fi mode, the page must be opened over **`http://`** from a computer or phone on the
 same network as the Pico. If it is opened over `https://`, the browser blocks
 requests to the Pico. Any static file server works:
 
@@ -80,3 +80,25 @@ See **[API_CONTRACT.md](API_CONTRACT.md)**. In short, the firmware needs:
   fan/heater show UNKNOWN until the Pico answers again.
 - **Logs**: the last 400 entries are kept in the browser. Turn on "Show every
   status poll" for verbose output.
+
+## NEW: Bluetooth connection (recommended on GitHub Pages)
+
+1. Install the Pico 2 W MicroPython firmware with Bluetooth support in Thonny.
+2. Open `pico_ble_test.py` in Thonny and run it. Save on the Pico as `main.py`
+   if desired, backing up any existing firmware first.
+3. Open the dashboard in Chrome or Edge via HTTPS (GitHub Pages) or
+   `http://localhost:8000` for local testing.
+4. Open Raspberry Pi Settings, select Bluetooth (BLE), click **Scan & Connect**,
+   select PICO_2W in the browser picker, and click Pair/Connect. No IP or
+   router is needed. The Pico's LED should light up and the dashboard should
+   report Connected. No readings are fabricated; the test firmware leaves
+   temperature and both outputs unknown, and output buttons disabled.
+5. Optional: enable automatic connection in settings. Reconnection to the
+   selected device is attempted during the session; after reload, automatic
+   connection requires browser support for `navigator.bluetooth.getDevices()`
+   and existing permission. Otherwise scan again. Browsers do not allow
+   silently selecting a new Bluetooth device without user interaction.
+
+Wi-Fi / HTTP remains available in the connection method selector. The original
+HTTP instructions above apply only to Wi-Fi. For actual sensor and actuator
+integration, use the BLE section in API_CONTRACT.md with your real firmware.

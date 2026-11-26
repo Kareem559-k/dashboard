@@ -334,3 +334,9 @@ a { color: var(--cyan); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Bluetooth connection settings */
+.field select { width:100%; font:inherit; color:var(--text); background:var(--bg-2); border:1px solid var(--border-strong); border-radius:10px; padding:10px 12px; }
+.ble-panel { margin:14px 0; padding:14px; border:1px solid var(--border-strong); border-radius:12px; background:rgba(59,130,246,.07); }
+.ble-panel .hint { margin:6px 0 10px; }
+.ble-device { color:var(--cyan); font-weight:600; overflow-wrap:anywhere; }

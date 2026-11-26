@@ -2,7 +2,7 @@
  * Pico Thermal Control — frontend only.
  *
  * This file never reads sensors or touches GPIO. Every value shown comes from
- * the Pico's HTTP API, and every fan/heater command is sent to that API.
+ * the Pico's HTTP or BLE API, and every fan/heater command is sent to that API.
  * Nothing is simulated: if the Pico does not answer, the UI says so.
  */
 (() => {
@@ -17,6 +17,8 @@
   const MAX_HISTORY = 120;
 
   const DEFAULT_CONFIG = Object.freeze({
+    transport: 'ble',
+    bleId: '',
     host: '',              // intentionally empty: never assume an IP
     port: '',
     pollInterval: 3,       // seconds
@@ -102,7 +104,7 @@
   };
 
   const fields = {
-    host: $('#cfgHost'), port: $('#cfgPort'),
+    transport: $('#cfgTransport'), host: $('#cfgHost'), port: $('#cfgPort'),
     pollInterval: $('#cfgInterval'), timeout: $('#cfgTimeout'),
     autoConnect: $('#cfgAutoConnect'),
     statusPath: $('#cfgStatusPath'), infoPath: $('#cfgInfoPath'),
@@ -217,6 +219,7 @@
   }
 
   function baseUrl(cfg = config) {
+    if (cfg.transport === 'ble') return 'Bluetooth: ' + (bleDevice?.name || 'PICO_2W');
     if (!cfg.host) return '';
     const port = cfg.port && String(cfg.port) !== '80' ? `:${cfg.port}` : '';
     return `http://${cfg.host}${port}`;
@@ -229,7 +232,135 @@
     constructor(message, kind, status) { super(message); this.kind = kind; this.status = status; }
   }
 
+  const BLE = Object.freeze({
+    service: '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
+    command: '6e400002-b5a3-f393-e0a9-e50e24dcca9e',
+    status: '6e400003-b5a3-f393-e0a9-e50e24dcca9e',
+    info: '6e400004-b5a3-f393-e0a9-e50e24dcca9e',
+  });
+  let bleDevice = null, bleChars = null, bleQueue = Promise.resolve();
+  let bleBusy = false;
+  const decoder = new TextDecoder(), encoder = new TextEncoder();
+
+  function onBleDisconnected(event) {
+    if (event.target !== bleDevice) return;
+    bleChars = null;
+    if (config.transport === 'ble' && state.wantConnected) {
+      setConn('offline', 'Bluetooth disconnected. Retrying the selected Pico…');
+      schedulePoll();
+    }
+  }
+  function releaseBle() {
+    if (bleDevice) {
+      bleDevice.removeEventListener('gattserverdisconnected', onBleDisconnected);
+      if (bleDevice.gatt.connected) bleDevice.gatt.disconnect();
+    }
+    bleDevice = null; bleChars = null;
+  }
+  function adoptBle(device) {
+    releaseBle();
+    bleDevice = device;
+    device.addEventListener('gattserverdisconnected', onBleDisconnected);
+  }
+  async function ensureBle(gen) {
+    const device = bleDevice;
+    if (!device) throw new ApiError('Press Scan & Connect and choose your Pico first.', 'ble');
+    if (gen !== state.gen) throw new ApiError('Connection changed', 'ble');
+    if (device.gatt.connected && bleChars) return bleChars;
+    try {
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(BLE.service);
+      const status = await service.getCharacteristic(BLE.status);
+      const command = await service.getCharacteristic(BLE.command);
+      let info = null;
+      try { info = await service.getCharacteristic(BLE.info); } catch { /* optional */ }
+      if (gen !== state.gen || device !== bleDevice) throw new Error('Connection changed');
+      bleChars = { status, command, info };
+      return bleChars;
+    } catch (err) {
+      if (device === bleDevice) bleChars = null;
+      if (device.gatt.connected && (device !== bleDevice || gen === state.gen)) device.gatt.disconnect();
+      throw new ApiError('BLE connection/service unavailable. Check Pico firmware and range. ' + err.message, 'ble');
+    }
+  }
+  async function readBleJSON(characteristic) {
+    const value = await characteristic.readValue();
+    const text = decoder.decode(value);
+    try { return { json: JSON.parse(text), text }; }
+    catch { throw new ApiError('Pico returned invalid BLE JSON.', 'parse'); }
+  }
+  function bleRequest(cfg, method, path, body) {
+    const gen = state.gen;
+    const device = bleDevice;
+    const run = async () => {
+      if (gen !== state.gen || device !== bleDevice) throw new ApiError('Connection changed', 'ble');
+      const t0 = performance.now();
+      const chars = await ensureBle(gen);
+      let result;
+      if (method === 'GET' && path === cfg.statusPath) result = await readBleJSON(chars.status);
+      else if (method === 'GET' && path === cfg.infoPath) {
+        if (!chars.info) throw new ApiError('No BLE info characteristic', 'http', 404);
+        result = await readBleJSON(chars.info);
+      } else if (method === 'POST' && (path === cfg.fanPath || path === cfg.heaterPath)) {
+        const key = path === cfg.fanPath ? cfg.fanKey : cfg.heaterKey;
+        const target = path === cfg.fanPath ? 'FAN' : 'HEATER';
+        const on = body[cfg.stateKey];
+        if (gen !== state.gen || device !== bleDevice) throw new ApiError('Connection changed', 'ble');
+        const bytes = encoder.encode(target + (on ? '_ON' : '_OFF'));
+        if (chars.command.writeValueWithResponse) await chars.command.writeValueWithResponse(bytes);
+        else await chars.command.writeValue(bytes);
+        // The GATT write acknowledgement is not proof that the hardware changed.
+        for (let i = 0; i < 4; i++) {
+          if (gen !== state.gen || device !== bleDevice) throw new ApiError('Connection changed', 'ble');
+          await new Promise(resolve => setTimeout(resolve, 150));
+          result = await readBleJSON(chars.status);
+          if (toBool(getPath(result.json, key)) === on && result.json.connected !== false) break;
+        }
+        if (toBool(getPath(result.json, key)) !== on || result.json.connected === false)
+          throw new ApiError('Pico did not confirm the requested output state.', 'ble');
+      } else throw new ApiError('Unsupported BLE operation', 'ble');
+      if (gen !== state.gen || device !== bleDevice) throw new ApiError('Connection changed', 'ble');
+      return { ...result, latency: Math.round(performance.now() - t0), status: 200 };
+    };
+    const work = bleQueue.then(run);
+    bleQueue = work.catch(() => {});
+    return work;
+  }
+
+  async function scanBluetooth() {
+    if (bleBusy) return;
+    if (!window.isSecureContext || !navigator.bluetooth) {
+      showMsg('err', 'Web Bluetooth needs Chrome or Edge on HTTPS or localhost and a supported Bluetooth adapter.'); return;
+    }
+    const cfg = readForm();
+    if (!cfg) return;
+    bleBusy = true; setBusy(el.connectBtn, true);
+    try {
+      // requestDevice must be called directly from a user gesture.
+      const device = await navigator.bluetooth.requestDevice({
+        filters: [{ namePrefix: 'PICO' }, { services: [BLE.service] }],
+        optionalServices: [BLE.service],
+      });
+      await startBle(device, cfg);
+    } catch (err) {
+      showMsg(err.name === 'NotFoundError' ? 'info' : 'err', err.name === 'NotFoundError' ? 'No device selected. Power the Pico and try scanning again.' : err.message);
+    } finally { bleBusy = false; setBusy(el.connectBtn, false); render(); }
+  }
+  async function startBle(device, cfg) {
+    stopPolling(); state.gen++; state.wantConnected = true; state.failures = 0;
+    state.history = []; resetReadings(); setInfo(null);
+    adoptBle(device);
+    config = { ...cfg, transport: 'ble', bleId: device.id };
+    saveConfig(false); setConn('connecting');
+    const gen = state.gen;
+    await poll();
+    if (gen !== state.gen) return;
+    if (state.conn === 'online') { showMsg('ok', 'Bluetooth connected to ' + (device.name || 'Pico')); loadInfo(); }
+    else showMsg('err', state.lastError);
+  }
+
   async function request(cfg, method, path, body) {
+    if (cfg.transport === 'ble') return bleRequest(cfg, method, path, body);
     const url = baseUrl(cfg) + path;
     const ctrl = new AbortController();
     const timeoutMs = Math.max(1, Number(cfg.timeout) || DEFAULT_CONFIG.timeout) * 1000;
@@ -322,7 +453,7 @@
 
   function schedulePoll() {
     clearTimeout(state.pollTimer);
-    if (!state.wantConnected) return;
+    if (!state.wantConnected || document.hidden) return;
     const secs = Math.max(1, Number(config.pollInterval) || DEFAULT_CONFIG.pollInterval);
     // back off gently while offline (max 30 s)
     const delay = state.conn === 'offline' ? Math.min(30, secs * Math.min(5, 1 + state.failures)) : secs;
@@ -376,8 +507,10 @@
   }
 
   async function connect() {
+    if (fields.transport.value === 'ble') return scanBluetooth();
     const cfg = readForm();
     if (!cfg) return;
+    releaseBle();
     config = cfg;
     saveConfig(false);
     stopPolling();
@@ -409,6 +542,7 @@
     state.wantConnected = false;
     state.gen++;
     stopPolling();
+    releaseBle();
     resetReadings();
     state.history = [];
     if (was) setConn('idle'); else render();
@@ -418,17 +552,19 @@
   function resetReadings() {
     state.temperature = null; state.fan = null; state.heater = null;
     state.deviceFlag = undefined; state.lastUpdate = null; state.latency = null;
+    state.pending = { fan: false, heater: false };
   }
 
   async function testConnection() {
     const cfg = readForm();
     if (!cfg) return;
+    if (cfg.transport === 'ble' && (!bleDevice || config.transport !== 'ble')) { showMsg('info', 'Scan & Connect first.'); return; }
     setBusy(el.testBtn, true);
     log('info', `Testing connection to ${baseUrl(cfg)}${cfg.statusPath}`);
     try {
       const res = await request(cfg, 'GET', cfg.statusPath);
       const s = parseStatus(res.json, cfg);
-      const parts = [`HTTP ${res.status} in ${res.latency} ms`];
+      const parts = [`${cfg.transport === 'ble' ? 'BLE' : `HTTP ${res.status}`} in ${res.latency} ms`];
       parts.push(`temperature ${fmtTemp(s.temperature)} °C`, `fan ${fmtBool(s.fan)}`, `heater ${fmtBool(s.heater)}`);
       let msg = `Pico responded: ${parts.join(' · ')}.`;
       if (s.missing.length) msg += ` Missing key(s): ${s.missing.join(', ')} — check the field mapping.`;
@@ -446,7 +582,8 @@
 
   async function loadInfo() {
     const cfg = config;
-    if (!cfg.host) return;
+    const gen = state.gen;
+    if (cfg.transport === 'ble' ? !bleDevice : !cfg.host) return;
     if (!cfg.infoPath) {
       setInfo(null, 'No info endpoint configured');
       return;
@@ -454,10 +591,12 @@
     el.refreshInfoBtn.classList.add('spinning');
     try {
       const res = await request(cfg, 'GET', cfg.infoPath);
+      if (gen !== state.gen) return;
       state.info = res.json;
       setInfo(res.json);
       log('info', 'Device information received', res.text.slice(0, 200));
     } catch (err) {
+      if (gen !== state.gen) return;
       state.info = null;
       const reason = err.kind === 'http' && err.status === 404
         ? 'Not available (firmware has no info endpoint)'
@@ -488,22 +627,27 @@
   async function sendCommand(device, on) {
     if (state.conn !== 'online' || state.pending[device]) return;
     const cfg = config;
+    const gen = state.gen;
+    if (cfg.transport === 'ble' && (state.deviceFlag === false || state[device] === null)) return;
     const path = device === 'fan' ? cfg.fanPath : cfg.heaterPath;
     const key = device === 'fan' ? cfg.fanKey : cfg.heaterKey;
     const body = { [cfg.stateKey]: on };
     state.pending[device] = true;
     render();
-    log('info', `Sending ${device} ${on ? 'ON' : 'OFF'}`, `POST ${path} ${JSON.stringify(body)}`);
+    log('info', `Sending ${device} ${on ? 'ON' : 'OFF'}`, `${cfg.transport === 'ble' ? 'BLE' : 'POST'} ${path} ${JSON.stringify(body)}`);
     try {
       const res = await request(cfg, 'POST', path, body);
+      if (gen !== state.gen) return;
       // If the firmware echoes the new state, use it immediately.
       const echoed = res.json ? toBool(getPath(res.json, key) ?? getPath(res.json, cfg.stateKey)) : null;
       if (echoed !== null) state[device] = echoed;
-      log('success', `Pico accepted ${device} ${on ? 'ON' : 'OFF'}`, `HTTP ${res.status} · ${res.latency} ms`);
+      log('success', `Pico accepted ${device} ${on ? 'ON' : 'OFF'}`, `${cfg.transport === 'ble' ? 'BLE confirmed' : `HTTP ${res.status}`} · ${res.latency} ms`);
     } catch (err) {
+      if (gen !== state.gen) return;
       log('error', `${device[0].toUpperCase() + device.slice(1)} command failed`, err.message);
       flashCard(device);
     } finally {
+      if (gen !== state.gen) return;
       state.pending[device] = false;
       render();
       // Always confirm the real hardware state from the Pico.
@@ -530,6 +674,17 @@
       if (input.type === 'checkbox') input.checked = !!config[k];
       else input.value = config[k] ?? '';
     }
+    renderTransport();
+  }
+
+  function renderTransport() {
+    const isBle = fields.transport.value === 'ble';
+    $('#bleSettings').hidden = !isBle;
+    $('#httpSettings').hidden = isBle;
+    $('#httpCors').hidden = isBle;
+    if (isBle) el.hostError.hidden = true;
+    $('#bleDevice').textContent = bleDevice ? (bleDevice.name || 'Pico') : 'No device selected';
+    if (!el.connectBtn.classList.contains('loading')) el.connectBtn.textContent = isBle ? 'Scan & Connect' : (state.wantConnected ? 'Reconnect' : 'Connect to Raspberry Pi');
   }
 
   function readForm() {
@@ -538,9 +693,10 @@
     let port = String(fields.port.value || '').trim();
     if (split.port && !port) port = split.port;
     const host = split.host;
-    const hostErr = validateHost(host) || validatePort(port);
-    fields.host.classList.toggle('invalid', !!validateHost(host));
-    fields.port.classList.toggle('invalid', !!validatePort(port));
+    const isBle = fields.transport.value === 'ble';
+    const hostErr = isBle ? '' : (validateHost(host) || validatePort(port));
+    fields.host.classList.toggle('invalid', !isBle && !!validateHost(host));
+    fields.port.classList.toggle('invalid', !isBle && !!validatePort(port));
     el.hostError.hidden = !hostErr;
     el.hostError.textContent = hostErr;
     if (hostErr) { fields.host.focus(); return null; }
@@ -555,7 +711,7 @@
     const str = (input, def) => (input.value.trim() || def);
 
     return {
-      host, port,
+      transport: fields.transport.value, bleId: config.bleId, host, port,
       pollInterval: num(fields.pollInterval, DEFAULT_CONFIG.pollInterval, 1, 3600),
       timeout: num(fields.timeout, DEFAULT_CONFIG.timeout, 1, 60),
       autoConnect: fields.autoConnect.checked,
@@ -628,7 +784,7 @@
     pill.textContent = state.pending[device] ? 'SENDING…' : s.toUpperCase();
     for (const btn of $$(`button[data-device="${device}"]`, card)) {
       const isOn = btn.dataset.state === 'true';
-      btn.disabled = !online || state.pending[device];
+      btn.disabled = !online || state.pending[device] || (config.transport === 'ble' && (state.deviceFlag === false || v === null));
       btn.classList.toggle('active', online && v === isOn);
       btn.title = online ? '' : 'Connect to the Pico to control this device';
     }
@@ -675,7 +831,7 @@
 
   function render() {
     const online = state.conn === 'online';
-    const configured = !!config.host;
+    const configured = config.transport === 'ble' ? !!bleDevice : !!config.host;
 
     for (const n of [el.sidebarStatus, el.topbarStatus, el.connStatusBig, el.connStatusSettings]) setConnBadge(n);
     el.sidebarTarget.textContent = configured ? baseUrl() : 'No device configured';
@@ -716,9 +872,7 @@
         : `Every ${config.pollInterval}s`;
 
     el.disconnectBtn.disabled = !state.wantConnected;
-    if (!el.connectBtn.classList.contains('loading')) {
-      el.connectBtn.textContent = state.wantConnected ? 'Reconnect' : 'Connect to Raspberry Pi';
-    }
+    renderTransport();
   }
 
   // keep the relative "last update" text fresh
@@ -760,21 +914,20 @@
   el.disconnectBtn.addEventListener('click', disconnect);
   el.testBtn.addEventListener('click', testConnection);
   el.refreshInfoBtn.addEventListener('click', () => {
-    if (!config.host) { setInfo(null, 'Connect to a device first'); return; }
+    if (config.transport === 'ble' ? !bleDevice : !config.host) { setInfo(null, 'Connect to a device first'); return; }
     loadInfo();
   });
   el.form.addEventListener('submit', e => {
     e.preventDefault();
     const cfg = readForm();
     if (!cfg) return;
-    const targetChanged = baseUrl(cfg) !== baseUrl(config);
+    const targetChanged = cfg.transport !== config.transport || baseUrl(cfg) !== baseUrl(config);
+    if (targetChanged && state.wantConnected) disconnect();
     config = cfg;
     saveConfig(true);
-    if (state.wantConnected && targetChanged) {
-      log('info', 'Device address changed — reconnecting');
-      connect();
-    }
+    if (targetChanged) showMsg('info', 'Settings saved. Press Connect to use the selected transport.');
   });
+  fields.transport.addEventListener('change', renderTransport);
   fields.host.addEventListener('input', () => { fields.host.classList.remove('invalid'); el.hostError.hidden = true; });
   fields.port.addEventListener('input', () => { fields.port.classList.remove('invalid'); el.hostError.hidden = true; });
 
@@ -817,8 +970,16 @@
   route();
   render();
   log('info', 'Dashboard started', config.host ? `Saved device: ${baseUrl()}` : 'No device configured yet');
-  if (location.protocol === 'https:') {
+  if (location.protocol === 'https:' && config.transport === 'http') {
     log('warn', 'Page is served over HTTPS', 'Browsers block requests from HTTPS pages to http:// devices. Serve this dashboard over http:// on your local network.');
   }
-  if (config.autoConnect && config.host) connect();
+  if (config.autoConnect && config.transport === 'http' && config.host) connect();
+  if (config.autoConnect && config.transport === 'ble' && config.bleId && navigator.bluetooth?.getDevices) {
+    const bootGen = state.gen;
+    navigator.bluetooth.getDevices().then(devices => {
+      if (state.gen !== bootGen || bleBusy || fields.transport.value !== 'ble') return;
+      const device = devices.find(d => d.id === config.bleId);
+      if (device) startBle(device, config);
+    }).catch(() => {});
+  }
 })();

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Pico Thermal Control</title>
-  <meta name="description" content="Web dashboard for monitoring and controlling a Raspberry Pi Pico 2 W temperature controller over its HTTP API.">
+  <meta name="description" content="Web dashboard for monitoring and controlling a Raspberry Pi Pico 2 W temperature controller over Bluetooth LE or its HTTP API.">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -73,7 +73,7 @@
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
           <div>
             <strong>No device connected</strong>
-            <span>Enter your Pico's IP address on the <a href="#pi-settings">Raspberry Pi Settings</a> page and press Connect.</span>
+            <span>Scan for your Pico over Bluetooth or enter its IP address on the <a href="#pi-settings">Raspberry Pi Settings</a> page and press Connect.</span>
           </div>
         </div>
 
@@ -150,7 +150,16 @@
           <form class="card" id="settingsForm" autocomplete="off" novalidate>
             <div class="card-head"><span class="card-label">Connection</span></div>
 
-            <div class="form-row">
+            <label class="field">
+              <span>Connection method</span>
+              <select id="cfgTransport"><option value="ble">Bluetooth (BLE)</option><option value="http">Wi-Fi / HTTP</option></select>
+            </label>
+            <div id="bleSettings" class="ble-panel">
+              <strong>Bluetooth device</strong>
+              <p class="hint" id="bleHint">Turn on Bluetooth, power the Pico, then press Scan &amp; Connect and select PICO_2W. No IP address is needed.</p>
+              <div class="ble-device" id="bleDevice" aria-live="polite">No device selected</div>
+            </div>
+            <div class="form-row" id="httpSettings">
               <label class="field field-grow">
                 <span>IP address or hostname</span>
                 <input type="text" id="cfgHost" placeholder="e.g. 192.168.1.100" inputmode="url" spellcheck="false">
@@ -193,7 +202,7 @@
                 <label class="field"><span>Device name key (info)</span><input type="text" id="cfgNameKey" spellcheck="false"></label>
                 <label class="field"><span>Firmware key (info)</span><input type="text" id="cfgFwKey" spellcheck="false"></label>
               </div>
-              <label class="check">
+              <label class="check" id="httpCors">
                 <input type="checkbox" id="cfgSimpleCors">
                 <span>Send commands as <code>text/plain</code> (avoids the CORS pre-flight <code>OPTIONS</code> request; the body is still JSON)</span>
               </label>
@@ -215,7 +224,7 @@
                 <span class="dot"></span><span class="label">Not connected</span>
               </div>
               <dl class="kv">
-                <div><dt>Base URL</dt><dd id="setBaseUrl">—</dd></div>
+                <div><dt>Connection target</dt><dd id="setBaseUrl">—</dd></div>
                 <div><dt>Last test</dt><dd id="lastTest">Not tested</dd></div>
               </dl>
             </article>
@@ -239,7 +248,7 @@
 
             <article class="card note">
               <div class="card-head"><span class="card-label">Browser access</span></div>
-              <p>This page talks to the Pico directly from your browser. The firmware must send the header <code>Access-Control-Allow-Origin: *</code> and the page must be opened over <code>http://</code> (not <code>https://</code>) on the same network as the Pico. See <code>API_CONTRACT.md</code>.</p>
+              <p>Bluetooth: use Chrome or Edge on HTTPS (GitHub Pages) or localhost. Choose the Pico in the browser device picker. Wi-Fi: use the existing HTTP API on the same network, with CORS enabled. See <code>API_CONTRACT.md</code>.</p>
             </article>
           </div>
         </div>

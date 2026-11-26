@@ -175,3 +175,34 @@ curl -X POST -H "Content-Type: application/json" -d '{"state": true}' http://192
 ```bash
 curl -i -X OPTIONS http://192.168.1.100/api/fan
 ```
+
+---
+
+## Bluetooth LE alternative (no HTTP or Wi-Fi required)
+
+Use Chrome/Edge on an HTTPS origin or localhost. Scan & Connect opens the
+browser's device chooser; a user must select the device at least once.
+The Pico advertises the name `PICO_2W` and the service below. All UUIDs use
+base `6e40000X-b5a3-f393-e0a9-e50e24dcca9e`:
+
+| X | Purpose | GATT properties | Value |
+|---|---|---|---|
+| 1 | Primary service | — | — |
+| 2 | Command | Write with response | ASCII `FAN_ON`, `FAN_OFF`, `HEATER_ON`, `HEATER_OFF` |
+| 3 | Status | Read | UTF-8 JSON, same fields as HTTP status |
+| 4 | Info (optional) | Read | UTF-8 JSON, same fields as HTTP info |
+
+Allocate adequate attribute buffers (e.g. 256 bytes for JSON), update status
+with real sensor readings and output states. The browser reads status every
+configured poll interval and verifies output state after a command. A GATT
+write acknowledgment is not proof of a physical output change. If the firmware
+reports `connected: false` or an output is unknown, that output is disabled
+in the BLE UI. HTTP path settings are internal routing labels in BLE mode;
+keep them distinct. BLE is not authenticated by this example. Before using
+real hardware, implement local authorization, thermal cutoff, watchdog,
+sensor validation, safe boot/disconnect behavior, and an independent physical
+safety cutoff. Do not rely on browser availability for safety.
+
+`pico_ble_test.py` exposes the required service for a real connection test.
+It deliberately reports null sensor/output values and readiness false; it
+lights the onboard LED when connected and never drives the heater or fan.
