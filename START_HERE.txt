@@ -1,0 +1,19 @@
+PICO SYSTEM - LOCAL WIFI COMMISSIONING
+
+1. Keep all relays, heater power and sensors disconnected for the first test.
+2. Stop your old Thonny script. Open firmware/pico_wifi.py in Thonny (MicroPython on Pico 2 W) and press F5. This replaces the earlier AP-only test: it creates the same network and the HTTP API.
+3. Connect Windows to PICO_CONTROL (password Pico2027Test). No internet is normal. Note the IP printed in Thonny. Default assumed: 192.168.4.1.
+4. Extract this entire ZIP before running. Double-click START_DASHBOARD.bat on Windows, or run py start_dashboard.py in the extracted folder. Keep the window open. If Pico printed a different IP, run py start_dashboard.py --pico-ip YOUR_IP instead.
+5. Open http://127.0.0.1:8000/#pi-settings in Chrome/Edge. Select Wi-Fi / HTTP, host 127.0.0.1, port 8000. The local server forwards to Pico. Test Connection then Connect to Raspberry Pi. Do not use GitHub Pages for this local HTTP mode.
+6. A successful test has a JSON response with temperature:null, fan:null, heater:null, connected:false. The last field means sensor/firmware readiness, not loss of HTTP transport. Dashboard may show a firmware-not-ready warning. No readings are fabricated.
+7. After the first connection: stop Pico, connect DS18B20 to GP15 with appropriate 3.3V pull-up, and verify low-voltage fan relay wiring/polarity (GP13). Keep the heater power disconnected. Only then set HARDWARE_ENABLED=True in pico_wifi.py. Restart Pico, reconnect and test. GP10 heater stays locked OFF; GP14 indicator is initialized OFF. Active-high relay polarity follows the original code, verify before connecting any actuator. A real independent thermal cutoff and authorization/control arbitration must be designed before heater activation. No automatic heating is implemented in this commissioning package.
+8. To check Python integration from a second Windows CMD in this folder, run py model/read_temperature.py. It reads status only. Actual camera/model code is not supplied yet; integrate it after testing and design one command authority for AI/manual modes.
+9. Once stable, save firmware/pico_wifi.py to the Pico as main.py from Thonny, backing up the previous main.py first. BLE scripts are retained as separate alternatives; don't run two firmware programs simultaneously.
+
+No pip packages needed. Requires Python 3 on Windows and MicroPython for Pico 2 W. The local bridge is bound only to 127.0.0.1. The AP/firmware API itself is an isolated testing setup without application authentication. Keep it off shared networks.
+
+CAMERA PREVIEW (new)
+10. With START_DASHBOARD.bat running, open http://127.0.0.1:8000/#dashboard in Chrome/Edge.
+11. In Live Camera, click Start Camera and allow permission. Use Stop Camera, select your USB webcam after permission, then Start Camera again to switch devices. Aim the camera at the analog gauge. The preview is local and does not record or upload video.
+12. Camera preview works without a Pico connection. Gauge temperature and model decision are placeholders until the vision model is integrated. The existing Pico sensor temperature remains separate. Stop the preview before Python/OpenCV uses the same webcam; later the model should own the camera and share its processed stream with the dashboard.
+13. No firmware changes are required for this update. The heater remains locked OFF during commissioning.

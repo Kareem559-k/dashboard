@@ -17,10 +17,10 @@
   const MAX_HISTORY = 120;
 
   const DEFAULT_CONFIG = Object.freeze({
-    transport: 'ble',
+    transport: 'http',
     bleId: '',
-    host: '',              // intentionally empty: never assume an IP
-    port: '',
+    host: '127.0.0.1',    // local dashboard bridge
+    port: '8000',
     pollInterval: 3,       // seconds
     timeout: 4,            // seconds
     autoConnect: false,

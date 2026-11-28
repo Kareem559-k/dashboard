@@ -340,3 +340,26 @@ a { color: var(--cyan); }
 .ble-panel { margin:14px 0; padding:14px; border:1px solid var(--border-strong); border-radius:12px; background:rgba(59,130,246,.07); }
 .ble-panel .hint { margin:6px 0 10px; }
 .ble-device { color:var(--cyan); font-weight:600; overflow-wrap:anywhere; }
+
+
+/* Live analog gauge camera */
+.card-camera { grid-column: span 12; }
+.camera-layout { display:grid; grid-template-columns:minmax(0, 1.65fr) minmax(0, 1fr); gap:22px; align-items:start; }
+.camera-view { position:relative; display:grid; place-items:center; aspect-ratio:16/10; overflow:hidden; border-radius:12px; background:#050a17; border:1px solid var(--border-strong); }
+.camera-view video { width:100%; height:100%; position:absolute; inset:0; object-fit:contain; }
+.camera-placeholder { display:flex; flex-direction:column; align-items:center; text-align:center; gap:8px; padding:16px; color:var(--text-dim); }
+.camera-placeholder svg { width:42px; height:42px; color:var(--cyan); margin-bottom:5px; }
+.camera-placeholder strong { color:var(--text); }
+.camera-placeholder span { font-size:13px; }
+.camera-badge { font-size:12px; font-weight:600; padding:4px 11px; border-radius:99px; background:rgba(143,163,200,.12); color:var(--text-dim); white-space:nowrap; }
+.camera-badge[data-status="live"] { color:var(--green); background:rgba(52,211,153,.12); }
+.camera-badge[data-status="error"] { color:var(--red); background:rgba(248,113,113,.12); }
+.camera-badge[data-status="loading"] { color:var(--amber); }
+.camera-controls { display:flex; flex-direction:column; gap:12px; min-width:0; }
+.camera-message { margin:0; color:var(--text-dim); font-size:13px; overflow-wrap:anywhere; }
+.camera-model { border-top:1px solid var(--border); padding-top:12px; }
+.camera-model .kv { grid-template-columns:1fr 1fr; gap:10px; margin:8px 0; }
+.camera-model .hint { margin:6px 0 0; }
+.camera-privacy { margin:12px 0 0; }
+@media(max-width:960px) { .camera-layout { grid-template-columns:1fr; } }
+@media(max-width:560px) { .camera-view { aspect-ratio:4/3; } .camera-badge { font-size:11px; } }

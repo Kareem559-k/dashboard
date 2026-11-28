@@ -102,3 +102,7 @@ See **[API_CONTRACT.md](API_CONTRACT.md)**. In short, the firmware needs:
 Wi-Fi / HTTP remains available in the connection method selector. The original
 HTTP instructions above apply only to Wi-Fi. For actual sensor and actuator
 integration, use the BLE section in API_CONTRACT.md with your real firmware.
+
+## Live camera preview
+
+The Dashboard page now has a camera card with camera selection and explicit start/stop controls. Use Chrome or Edge on HTTPS or localhost (`http://127.0.0.1:8000`). Camera access requires user permission, does not require a Pico connection, and remains local to the browser. No audio, recording or upload is performed. The Vision Model fields are placeholders; the existing temperature card reports the Pico's sensor, not an inferred gauge reading. Before integrating an OpenCV model, stop the browser camera preview to release the device; the final model should capture once and provide its processed video and readings to the dashboard.
