@@ -1,0 +1,32 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Thermal Control | Cloud</title><link rel="stylesheet" href="styles.css?v=4"><style>.cloud-main{max-width:1200px;margin:auto;padding:20px 18px 40px}.cloud-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}.cloud-head h1{font-size:24px;margin:0}.cloud-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.cloud-grid .card-camera,.cloud-full{grid-column:1/-1}.cloud-grid .card{min-width:0}.cloud-login{max-width:480px;margin:20px auto}.cloud-login .field{margin-bottom:12px}.cloud-status{overflow-wrap:anywhere;min-height:24px}.cloud-grid .temp-value{font-size:clamp(35px,5vw,56px)}@media(max-width:760px){.cloud-grid{grid-template-columns:minmax(0,1fr)}}</style></head><body><main class="cloud-main"><header class="cloud-head"><div><h1>Thermal Control · Cloud</h1><span class="hint">Pico 2 W · Firebase</span></div><div class="actions"><a href="./" class="btn btn-ghost">Local dashboard</a><button class="btn btn-ghost" id="logout" hidden>Sign out</button></div></header><form class="card cloud-login" id="login"><div class="card-head"><span class="card-label">Authorized dashboard account</span></div><label class="field"><span>Email</span><input type="email" id="email" autocomplete="username" required></label><label class="field"><span>Password</span><input type="password" id="password" autocomplete="current-password" required></label><button class="btn btn-primary" type="submit">Sign in</button></form><p id="message" class="cloud-status" role="status">Connecting to Firebase…</p><section id="cloud" hidden class="cloud-grid"><article class="card cloud-full"><div class="card-head"><span class="card-label">Device connection</span><span class="chip" id="online">Waiting for Pico</span></div><p id="detail" class="hint">Waiting for a live sensor update.</p></article><article class="card"><div class="card-head"><span class="card-label">DS18B20 temperature</span></div><div class="temp-value"><span id="reading">--.-</span><span class="unit">°C</span></div></article><article class="card"><div class="card-head"><span class="card-label">Heater relay</span><span class="state-pill" id="heater">UNKNOWN</span></div><div class="actions"><button class="btn btn-primary" data-mode="heater" disabled>ON</button><button class="btn btn-ghost" data-mode="off" disabled>OFF</button></div></article><article class="card"><div class="card-head"><span class="card-label">Fan relay</span><span class="state-pill" id="fan">UNKNOWN</span></div><div class="actions"><button class="btn btn-primary" data-mode="fan" disabled>ON</button><button class="btn btn-ghost" data-mode="off" disabled>OFF</button></div></article><article class="card card-camera">
+            <div class="card-head">
+              <span class="card-label">Live Camera · Analog Gauge</span>
+              <span class="camera-badge" id="cameraStatus" data-status="idle" role="status">Camera off</span>
+            </div>
+            <div class="camera-layout">
+              <div class="camera-view">
+                <video id="gaugeVideo" autoplay muted playsinline hidden aria-label="Live analog temperature gauge camera"></video>
+                <div id="cameraPlaceholder" class="camera-placeholder">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg>
+                  <strong>Live gauge preview</strong>
+                  <span>Start the camera and point it at the thermometer dial.</span>
+                </div>
+              </div>
+              <div class="camera-controls">
+                <label class="field"><span>Camera device</span>
+                  <select id="cameraSelect"><option value="">Default camera</option></select>
+                </label>
+                <div class="actions camera-actions">
+                  <button type="button" class="btn btn-primary" id="cameraStart">Start Camera</button>
+                  <button type="button" class="btn btn-ghost" id="cameraStop" disabled>Stop Camera</button>
+                </div>
+                <p class="camera-message" id="cameraMessage" aria-live="polite">Camera permission is requested when you press Start Camera.</p>
+                <div class="camera-model">
+                  <span class="card-label">Vision model</span>
+                  <dl class="kv"><div><dt>Gauge temperature</dt><dd>— °C</dd></div><div><dt>Model decision</dt><dd>Not connected</dd></div></dl>
+                  <p class="hint">Preview only. Model readings and decisions will appear here after integration. The temperature card below still shows the Pico sensor.</p>
+                </div>
+              </div>
+            </div>
+            <p class="hint camera-privacy">Video stays in this browser; no audio, recording or upload. Stop the preview before opening the same camera in Python/OpenCV.</p>
+          </article></section></main><script src="camera.js?v=4"></script><script type="module" src="cloud.js?v=1"></script></body></html>
